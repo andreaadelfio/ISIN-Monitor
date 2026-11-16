@@ -66,14 +66,16 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
   I grafici già nel canale si aggiornano da soli ogni 30 minuti
   (`telegram.aggiorna_grafici_minuti`, 0 per spegnerlo; il primo giro 30 minuti dopo
   l'avvio) e un'ultima volta alla chiusura, prima del riepilogo: arriva un grafico
-  nuovo, con la notifica, e il vecchio si cancella, come per gli avvisi. Durante il
-  giorno un titolo col prezzo uguale all'ultimo grafico si salta, così le notifiche
-  arrivano solo per i grafici che cambiano; alla chiusura si rimandano tutti. Lo fa il
-  thread degli avvisi quando non ha avvisi da mandare, un grafico ogni 3 secondi, quindi
-  i giri dei prezzi non rallentano e gli avvisi veri passano avanti. Se la foto non
-  parte il vecchio grafico resta e si riprova al giro dopo. Telegram non cancella
-  messaggi di più di 48 ore: il lunedì i grafici del venerdì restano nel canale (il log
-  lo dice una volta) e si cancellano a mano.
+  nuovo, senza suono, e il vecchio si cancella, come per gli avvisi (che invece suonano,
+  come il riepilogo). Durante il giorno un titolo si rimanda solo se il prezzo si è
+  mosso almeno della sua `soglia_avviso` dal prezzo dell'ultimo grafico; alla chiusura
+  si rimandano tutti. Id e prezzo dell'ultimo grafico sono in `grafici.json`, quindi
+  dopo un riavvio non si rimanda tutto. Lo fa il thread degli avvisi quando non ha
+  avvisi da mandare, un grafico ogni 3 secondi, quindi i giri dei prezzi non rallentano
+  e gli avvisi veri passano avanti. Se la foto non parte il vecchio grafico resta e si
+  riprova al giro dopo. Telegram non cancella messaggi di più di 48 ore: il lunedì i
+  grafici del venerdì restano nel canale (il log lo dice una volta) e si cancellano a
+  mano.
 - **Grafici**: solo da Supabase, quattro richieste per avviso. Immagine verticale per il
   telefono (1200×1800): in alto, a tutta larghezza, Oggi (tutti i prezzi di Borsa
   Italiana di oggi, con i punti verdi sopra l'apertura e rossi sotto); sotto, su due

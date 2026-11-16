@@ -59,6 +59,14 @@ PAUSA_GRAFICI = 3
 AGGIORNA_TUTTI = 'aggiorna tutti i grafici'
 
 
+def voce_grafico(voce) -> Tuple[Optional[int], Optional[float]]:
+    """(message_id, prezzo) dell'ultimo grafico da una voce di grafici.json: {"id", "prezzo"},
+    o solo il message_id nel formato vecchio (prezzo sconosciuto)."""
+    if isinstance(voce, dict):
+        return voce.get('id'), voce.get('prezzo')
+    return voce, None
+
+
 def descrivi(errore: Exception) -> str:
     """Tipo, messaggio e punto del codice di un errore: dal solo messaggio (es. 'isin')
     nel log non si capirebbe cosa è successo."""
@@ -130,7 +138,6 @@ class ISINMonitor:
             self.aggiorna_grafici_ogni = 0
         self._prossimo_aggiornamento = 0.0              # time.monotonic()
         self._grafici_da_aggiornare: List[str] = []     # gli ISIN del giro in corso
-        self._prezzi_nei_grafici: Dict[str, float] = {}  # ISIN -> prezzo dell'ultimo grafico
         self.cooldown = timedelta(minutes=config['monitoring'].get('cooldown_minuti', 3))
         self._ultimi_avvisi: Dict[str, datetime] = {}  # ISIN -> ora dell'ultimo avviso
         self.richiesta_piu_lenta = ('', 0.0)  # la richiesta a Borsa più lenta dell'ultimo giro
@@ -426,9 +433,9 @@ class ISINMonitor:
         if mattino:
             mattino.join()
 
-    def sostituisci_grafico(self, titolo: Dict, inviato) -> None:
-        """Nel canale resta solo l'ultimo grafico di ogni titolo: ricorda il message_id del
-        nuovo (in grafici.json, sopravvive ai riavvii) e cancella il precedente.
+    def sostituisci_grafico(self, titolo: Dict, inviato, prezzo: float) -> None:
+        """Nel canale resta solo l'ultimo grafico di ogni titolo: ricorda message_id e prezzo
+        del nuovo (in grafici.json, sopravvivono ai riavvii) e cancella il precedente.
 
         Si chiama solo dopo che il nuovo grafico è partito. Telegram cancella solo messaggi
         di meno di 48 ore e solo se il bot può eliminare i messaggi nel canale: un errore
@@ -438,8 +445,8 @@ class ISINMonitor:
         if not message_id:
             return
         grafici = stato.leggi('grafici.json', {})
-        precedente = grafici.get(titolo['isin'])
-        grafici[titolo['isin']] = message_id
+        precedente, _ = voce_grafico(grafici.get(titolo['isin']))
+        grafici[titolo['isin']] = {'id': message_id, 'prezzo': prezzo}
         stato.scrivi('grafici.json', grafici)
         if not precedente or not self.config['telegram'].get('cancella_grafico_precedente', True):
             return
@@ -479,41 +486,43 @@ class ISINMonitor:
 
     def aggiorna_grafico(self, isin: str, sempre: bool = False) -> bool:
         """Ridisegna il grafico di un titolo che ha già un grafico nel canale e lo manda come
-        messaggio nuovo (con la notifica), cancellando il vecchio. True se ha chiamato Telegram.
+        messaggio nuovo senza suono, cancellando il vecchio. True se ha chiamato Telegram.
 
-        Salta i titoli col prezzo uguale a quello dell'ultimo grafico (non con `sempre`,
-        l'aggiornamento alla chiusura). Un errore non ferma gli altri grafici e si scrive
-        nel log una volta per tipo.
+        Lo rimanda solo se il prezzo si è mosso almeno della soglia del titolo rispetto a
+        quello dell'ultimo grafico (salvato in grafici.json); con `sempre` (la chiusura)
+        tutti. Un errore non ferma gli altri grafici e si scrive nel log una volta per tipo.
         """
         try:
             titolo = next((t for t in stato.leggi('titoli.json', []) if t['isin'] == isin), None)
-            if (isin not in stato.leggi('grafici.json', {}) or not titolo
-                    or titolo.get('ultimo_prezzo') is None):
+            grafici = stato.leggi('grafici.json', {})
+            if isin not in grafici or not titolo or titolo.get('ultimo_prezzo') is None:
                 return False
             prezzo = titolo['ultimo_prezzo']
-            if not sempre and self._prezzi_nei_grafici.get(isin) == prezzo:
+            _, prezzo_grafico = voce_grafico(grafici[isin])
+            if (not sempre and prezzo_grafico
+                    and abs(prezzo / prezzo_grafico - 1) * 100 < titolo.get('soglia', 0.5)):
                 return False
             png, _ = self.grafico(titolo, prezzo, None, datetime.now(ROMA).replace(microsecond=0))
             if png is None:
                 return False
-            if self.manda_grafico(titolo, prezzo, png):
+            if self.manda_grafico(titolo, prezzo, png, silenziosa=True):
                 print(f"🖼️ Grafico aggiornato per {titolo['nome']}")
         except Exception as errore:
             self._scrivi_errore_grafico(f"{isin}: {descrivi(errore)}")
             return False
         return True
 
-    def manda_grafico(self, titolo: Dict, prezzo: float, png: bytes):
+    def manda_grafico(self, titolo: Dict, prezzo: float, png: bytes, silenziosa: bool = False):
         """Manda il grafico (didascalia breve: nome e link) e, se è partito, cancella il
-        precedente dello stesso titolo. Lo usano avvisi, /grafico e aggiornamenti."""
+        precedente dello stesso titolo. Lo usano avvisi, /grafico e aggiornamenti (questi
+        `silenziosa`, senza suono)."""
         isin = titolo['isin']
         inviato = self.send_telegram_photo(
             png, CaptionTemplates.didascalia_foto(
                 titolo, proposte.link_myfinance(self.myfinance_url, isin), self.borsa.scheda(isin)),
-            f"isin_chart_{isin}.png")
+            f"isin_chart_{isin}.png", silenziosa)
         if inviato:
-            self._prezzi_nei_grafici[isin] = prezzo
-            self.sostituisci_grafico(titolo, inviato)
+            self.sostituisci_grafico(titolo, inviato, prezzo)
         return inviato
 
     def _scrivi_errore_grafico(self, errore: str) -> None:
@@ -816,16 +825,18 @@ class ISINMonitor:
             'disable_web_page_preview': not anteprima,
         })
 
-    def send_telegram_photo(self, photo_data: bytes, caption: str = "", filename: str = "chart.png"):
-        """Invia una foto su Telegram con didascalia (HTML): il messaggio mandato (con il suo
-        message_id) o un valore falso se non è andato."""
+    def send_telegram_photo(self, photo_data: bytes, caption: str = "", filename: str = "chart.png",
+                            silenziosa: bool = False):
+        """Invia una foto su Telegram con didascalia (HTML), senza suono se `silenziosa`: il
+        messaggio mandato (con il suo message_id) o un valore falso se non è andato."""
         if not self.telegram_configured:
             return False
-        return self._telegram('sendPhoto', data={
-            'chat_id': self.config['telegram'].get('chat_id'),
-            'caption': caption,
-            'parse_mode': 'HTML',
-        }, files={'photo': (filename, photo_data, 'image/png')})
+        data = {'chat_id': self.config['telegram'].get('chat_id'), 'caption': caption,
+                'parse_mode': 'HTML'}
+        if silenziosa:
+            data['disable_notification'] = True
+        return self._telegram('sendPhoto', data=data,
+                              files={'photo': (filename, photo_data, 'image/png')})
 
     def _telegram(self, metodo: str, **kwargs):
         """Manda qualcosa su Telegram: il messaggio mandato (vero) o None se non è andato."""

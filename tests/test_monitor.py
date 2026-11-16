@@ -782,9 +782,12 @@ def test_nel_canale_resta_solo_l_ultimo_grafico(monitor):
     finto = TelegramConFoto(monitor)
     monitor._telegram, monitor.chiama_telegram = finto.telegram, finto.chiama
     manda_grafico(monitor, 20.2)                       # primo grafico: niente da cancellare
-    assert finto.cancellati == [] and stato.leggi('grafici.json') == {'IT0003132476': 101}
+    assert finto.cancellati == []
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 101, 'prezzo': 20.2}}
     manda_grafico(monitor, 20.4)                       # il secondo cancella il primo
-    assert finto.cancellati == [101] and stato.leggi('grafici.json') == {'IT0003132476': 102}
+    assert finto.cancellati == [101]
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 102, 'prezzo': 20.4}}
+    assert 'disable_notification' not in finto.dati[-1]   # gli avvisi veri col suono
 
     # Dopo un riavvio il message_id è ancora nel file di stato
     nuovo = ISINMonitor(monitor.config)
@@ -810,7 +813,7 @@ def test_cancellazione_fallita_scritta_una_volta(monitor, capsys):
         manda_grafico(monitor, prezzo)
     uscita = capsys.readouterr().out
     assert uscita.count('non cancellato') == 1 and "message can't be deleted" in uscita
-    assert stato.leggi('grafici.json') == {'IT0003132476': 103}   # si va avanti col nuovo
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 103, 'prezzo': 20.6}}   # si va avanti col nuovo
 
 
 def test_cancellazione_spenta_da_config(monitor):
@@ -834,21 +837,37 @@ def prepara_grafici(monitor, **grafici):
     return finto
 
 
+def cambia_prezzo(prezzo):
+    titoli = stato.leggi('titoli.json')
+    titoli[0]['ultimo_prezzo'] = prezzo
+    stato.scrivi('titoli.json', titoli)
+
+
 def test_aggiornamento_grafico_nuovo_e_vecchio_cancellato(monitor):
+    # grafici.json nel formato vecchio (solo il message_id, prezzo sconosciuto): si rimanda
     finto = prepara_grafici(monitor, IT0003132476=55)
     assert monitor.aggiorna_grafico('IT0003132476')
-    # Un messaggio nuovo (con la notifica), didascalia breve; il vecchio si cancella
+    # Un messaggio nuovo senza suono, didascalia breve; il vecchio si cancella
     assert finto.mandati == ['sendPhoto'] and finto.cancellati == [55]
     assert finto.dati[0]['caption'].startswith('Eni\n<a href=')
-    assert stato.leggi('grafici.json') == {'IT0003132476': 101}
+    assert finto.dati[0]['disable_notification'] is True
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 101, 'prezzo': 20.0}}
 
-    # Prezzo uguale: saltato; prezzo cambiato: grafico nuovo
+    # Sotto la soglia del titolo (0,5%) dal prezzo dell'ultimo grafico: saltato
+    cambia_prezzo(20.08)                                     # +0,4%
     assert not monitor.aggiorna_grafico('IT0003132476') and finto.mandati == ['sendPhoto']
-    titoli = stato.leggi('titoli.json')
-    titoli[0]['ultimo_prezzo'] = 20.5
-    stato.scrivi('titoli.json', titoli)
+    cambia_prezzo(20.1)                                      # +0,5%: grafico nuovo
     assert monitor.aggiorna_grafico('IT0003132476')
-    assert finto.cancellati == [55, 101] and stato.leggi('grafici.json') == {'IT0003132476': 102}
+    assert finto.cancellati == [55, 101]
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 102, 'prezzo': 20.1}}
+
+
+def test_dopo_un_riavvio_il_prezzo_dell_ultimo_grafico_resta(monitor):
+    # Il prezzo è in grafici.json: un monitor nuovo (riavvio) non rimanda il grafico
+    finto = prepara_grafici(monitor, IT0003132476={'id': 55, 'prezzo': 20.0})
+    nuovo = ISINMonitor(monitor.config)
+    nuovo._telegram, nuovo.chiama_telegram = finto.telegram, finto.chiama
+    assert not nuovo.aggiorna_grafico('IT0003132476') and finto.mandati == []
 
 
 def test_si_aggiornano_solo_i_titoli_con_un_grafico_nel_canale(monitor):
@@ -858,8 +877,8 @@ def test_si_aggiornano_solo_i_titoli_con_un_grafico_nel_canale(monitor):
 
 def test_grafico_appena_mandato_non_si_riaggiorna(monitor):
     finto = prepara_grafici(monitor, IT0003132476=55)
-    monitor._prezzi_nei_grafici['IT0003132476'] = 20.0       # l'avviso l'ha appena disegnato
-    assert not monitor.aggiorna_grafico('IT0003132476') and finto.mandati == []
+    manda_grafico(monitor, 20.0)                             # l'avviso l'ha appena disegnato
+    assert not monitor.aggiorna_grafico('IT0003132476') and finto.mandati == ['sendPhoto']
 
 
 def test_aggiornamento_che_non_parte_si_riprova(monitor):
@@ -892,8 +911,7 @@ def test_grafici_uno_alla_volta_ogni_trenta_minuti(monitor):
 def test_alla_chiusura_tutti_i_grafici_dopo_gli_avvisi_e_prima_del_riepilogo(monitor, monkeypatch):
     monkeypatch.setattr(modulo_app, 'appena_chiuso', lambda monitoring, adesso: True)
     # Come il 10/11: Amazon col prezzo invariato dall'ultimo grafico; alla chiusura si rimanda
-    finto = prepara_grafici(monitor, IT0003132476=55, US0231351067=66)
-    monitor._prezzi_nei_grafici['US0231351067'] = 221.0
+    finto = prepara_grafici(monitor, IT0003132476=55, US0231351067={'id': 66, 'prezzo': 221.0})
     orari = iter([True, False])
     monkeypatch.setattr(modulo_app, 'in_orario', lambda monitoring, adesso: next(orari))
     monitor.borsa = BorsaFinta({'IT0003132476': 20.2, 'US0231351067': 221.0})
@@ -903,7 +921,10 @@ def test_alla_chiusura_tutti_i_grafici_dopo_gli_avvisi_e_prima_del_riepilogo(mon
     assert finto.mandati == ['sendPhoto', 'sendPhoto', 'sendPhoto', 'sendMessage']
     assert finto.cancellati == [55, 101, 66]
     assert finto.dati[-1]['text'].startswith('📊 <b>Chiusura di oggi')
-    assert stato.leggi('grafici.json') == {'IT0003132476': 102, 'US0231351067': 103}
+    # L'avviso col suono, i grafici della chiusura senza
+    assert [d.get('disable_notification') for d in finto.dati[:3]] == [None, True, True]
+    assert stato.leggi('grafici.json') == {'IT0003132476': {'id': 102, 'prezzo': 20.2},
+                                          'US0231351067': {'id': 103, 'prezzo': 221.0}}
 
 
 def test_aggiornamento_grafici_spento(config):
