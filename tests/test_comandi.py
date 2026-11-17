@@ -86,7 +86,8 @@ def test_grafico_senza_prezzo_ambiguo_o_sconosciuto():
     comandi.rispondi(monitor, coda, '/grafico s.p.a.')
     comandi.rispondi(monitor, coda, '/grafico tesla')
     assert coda.empty()
-    assert monitor.messaggi[0] == 'Nessun prezzo ancora per Palantir Technologies Inc.'
+    assert monitor.messaggi[0] == ('Nessun prezzo ancora per Palantir Technologies Inc.: '
+                                   'riprova dopo il primo contratto della giornata')
     assert monitor.messaggi[1] == 'Più titoli per «s.p.a.»: Eni, UniCredit. Scrivi di più.'
     assert monitor.messaggi[2].startswith('Nessun titolo per «tesla»') and '/grafico eni' in monitor.messaggi[2]
 

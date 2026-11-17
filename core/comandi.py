@@ -148,7 +148,8 @@ def rispondi(monitor, coda, testo: str) -> None:
             coda.put({'titolo': dict(titolo), 'prezzo': titolo['ultimo_prezzo'],
                       'precedente': None, 'adesso': adesso})
         elif len(trovati) == 1:
-            monitor.send_telegram_message(f"Nessun prezzo ancora per {escape(trovati[0]['nome'])}")
+            monitor.send_telegram_message(f"Nessun prezzo ancora per {escape(trovati[0]['nome'])}: "
+                                          f"riprova dopo il primo contratto della giornata")
         elif trovati:
             nomi = ', '.join(escape(nome_breve(titolo)) for titolo in trovati)
             monitor.send_telegram_message(f"Più titoli per «{escape(argomento)}»: {nomi}. Scrivi di più.")
