@@ -102,7 +102,7 @@ def testo_prezzi(db, titoli: List[Dict], adesso: datetime, intestazione: str = '
 
 
 def testo_stato(monitor) -> str:
-    """Come sta il monitor: da quando gira, l'ultimo giro, Supabase, avvisi di oggi."""
+    """Come sta il monitor: da quando gira, l'ultimo giro, il database, avvisi di oggi."""
     righe = ["🟢 <b>ISIN Monitor acceso</b>"
              + (f" dalle {monitor.avviato:%H:%M}" if monitor.avviato else '')]
     if monitor.ultimo_giro:
@@ -110,8 +110,13 @@ def testo_stato(monitor) -> str:
         righe.append(f"Ultimo giro alle {ora:%H:%M:%S}: {letti}/{totale} prezzi letti")
     righe.append(f"Giri fatti: {monitor.giri_fatti}, avvisi mandati: {monitor.avvisi_di_oggi}")
     in_sospeso = len(stato.leggi('prezzi_in_sospeso.json', []))
-    righe.append("Supabase: " + ("ok" if monitor.online else "non risponde")
-                 + (f", {in_sospeso} prezzi in sospeso" if in_sospeso else ''))
+    if monitor.online and not in_sospeso:
+        righe.append("Database: ok")
+    else:
+        # La conseguenza e cosa succede dopo, non il nome del servizio
+        righe.append("⚠️ Database non raggiungibile: " + (
+            f"{in_sospeso} prezzi in attesa, li salvo appena torna" if in_sospeso
+            else "uso l'ultima lista dei titoli, i prezzi li salvo appena torna"))
     righe.append(f"Orario: {descrizione_orario(monitor.config['monitoring'])}")
     return '\n'.join(righe)
 

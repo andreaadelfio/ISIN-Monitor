@@ -99,7 +99,7 @@ def test_stato_e_aiuto():
         '🟢 <b>ISIN Monitor acceso</b> dalle 08:55',
         'Ultimo giro alle 10:32:15: 17/18 prezzi letti',
         'Giri fatti: 1500, avvisi mandati: 12',
-        'Supabase: ok',
+        'Database: ok',
         'Orario: lun-ven 08:55-18:05',
     ]
     assert '/prezzi' in monitor.messaggi[1] and '/grafico' in monitor.messaggi[1]
@@ -199,3 +199,11 @@ def test_canale_indicato_con_l_id_numerico():
     assert comandi.stessa_chat({'id': -1001234567890}, '-1001234567890')
     assert not comandi.stessa_chat({'id': -1001234567890, 'username': 'prova'}, '-100')
     assert not comandi.stessa_chat({'id': 5, 'username': None}, '@prova')
+
+
+def test_stato_col_database_giu():
+    monitor = MonitorFinto()
+    monitor.online = False
+    stato.scrivi('prezzi_in_sospeso.json', [{'isin': 'X'}] * 3)
+    comandi.rispondi(monitor, queue.Queue(), '/stato')
+    assert '⚠️ Database non raggiungibile: 3 prezzi in attesa, li salvo appena torna' in monitor.messaggi[0]
