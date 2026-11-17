@@ -38,7 +38,7 @@ GIORNI_DETTAGLIO = 31
 # schermo riempie tutta la larghezza). Le scritte sono grandi rispetto alla larghezza,
 # così si leggono senza ingrandire
 LARGHEZZA, ALTEZZA, DPI = 6, 9, 200
-TESTO = 10
+TESTO = 12
 MESI = 'gen feb mar apr mag giu lug ago set ott nov dic'.split()
 # Spazio di una seduta sull'asse a sedute: il resto, fino a 1, è lo stacco fra un giorno e l'altro
 SEDUTA = 0.8
@@ -177,12 +177,14 @@ def _legenda(asse, titolo: str, colore: str, voci: List = (), variazione=None) -
     carico, operazioni e massimo e minimo se ci sono."""
     if variazione is not None:
         titolo = f'{titolo} {prima_cifra(variazione)}%'
-    maniglie = [Line2D([], [], color=colore, linewidth=1.5, label=titolo), *voci]
-    # Fondo bianco, se finisce sopra la curva
-    asse.legend(handles=maniglie, loc='best',
-                fontsize=TESTO if len(maniglie) == 1 else TESTO - 1, frameon=True,
-                facecolor='white', edgecolor='none', framealpha=0.85,
-                columnspacing=1).set_zorder(10)
+    # Il nome del pannello sopra il riquadro, non in legenda: nei pannelli piccoli una
+    # legenda lunga copriva la curva
+    asse.set_title(titolo, loc='left', color=colore, fontsize=TESTO, fontweight='bold', pad=4)
+    if voci:
+        # Fondo semitrasparente: se finisce sopra la curva, la curva si vede ancora
+        asse.legend(handles=list(voci), loc='best', fontsize=TESTO - 2, frameon=True,
+                    facecolor='white', edgecolor='none', framealpha=0.6,
+                    handlelength=1.5, borderpad=0.3).set_zorder(10)
 
 
 def _voce_carico(asse, carico: Optional[float], prezzi) -> List:
@@ -408,8 +410,8 @@ class ChartGenerator:
                 axis.plot(tratto['ts'], tratto['prezzo'], color=colore, linewidth=1.5)
         axis.scatter([dati['ts'].iloc[-1]], [dati['prezzo'].iloc[-1]], color='red', s=50,
                      zorder=5, edgecolor='darkred', linewidth=1.5)
-        # Un'etichetta ogni due mesi, col nome italiano
-        axis.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        # Un'etichetta ogni tre mesi, col nome italiano (a due si toccavano sul telefono)
+        axis.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
         axis.xaxis.set_major_formatter(
             FuncFormatter(lambda valore, _: MESI[mdates.num2date(valore).month - 1]))
         axis.set_xlim(dati['ts'].iloc[0], dati['ts'].iloc[-1] + timedelta(days=3))
@@ -434,8 +436,7 @@ class ChartGenerator:
         dati = con_prezzo_attuale(oggi, adesso, current_price)
         apertura = dati['prezzo'].iloc[0]
         colori = ['green' if prezzo >= apertura else 'red' for prezzo in dati['prezzo']]
-        etichetta = 'Oggi' if variazione is None else f'Oggi {prima_cifra(variazione)}%'
-        linea, = axis.plot(dati['ts'], dati['prezzo'], color=colore, linewidth=1.5, label=etichetta)
+        axis.plot(dati['ts'], dati['prezzo'], color=colore, linewidth=1.5)
         axis.scatter(dati['ts'], dati['prezzo'], c=colori, s=14, alpha=0.8)
         # Apertura e prezzo attuale sono punti, come negli altri pannelli: i triangoli
         # restano solo per i tuoi acquisti e vendite
@@ -455,9 +456,7 @@ class ChartGenerator:
             inizio, fine = inizio - timedelta(minutes=5), fine + timedelta(minutes=5)
         margine = (fine - inizio) * 0.015   # i punti di apertura e ultimo prezzo interi
         axis.set_xlim(inizio - margine, fine + margine)
-        voci = _voce_carico(axis, carico, dati['prezzo'])
-        axis.legend(handles=[linea, *voci], frameon=False, loc='upper left',
-                    fontsize=TESTO if not voci else TESTO - 1)
+        _legenda(axis, 'Oggi', colore, _voce_carico(axis, carico, dati['prezzo']), variazione)
         self._rifinisci(axis, current_price)
 
     @staticmethod

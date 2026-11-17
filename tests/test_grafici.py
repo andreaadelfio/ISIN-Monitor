@@ -79,7 +79,9 @@ def linee(asse):
 
 
 def legenda(asse):
-    return [testo.get_text() for testo in asse.get_legend().get_texts()]
+    """Il nome del pannello (titolo sopra il riquadro) e le voci della legenda."""
+    voci = [testo.get_text() for testo in asse.get_legend().get_texts()] if asse.get_legend() else []
+    return [asse.get_title(loc='left'), *voci]
 
 
 def test_colori_dei_periodi():
@@ -118,7 +120,7 @@ def test_carico_e_operazioni_sul_grafico_annuale():
                                        carico=12.0, segni=segni)
     carico = [linea for linea in asse.get_lines() if linea.get_linestyle() == ':']
     triangoli = [list(map(tuple, punti.get_offsets())) for punti in asse.collections[-2:]]   # acquisti, vendite
-    voci = [testo.get_text() for testo in asse.get_legend().get_texts()]
+    voci = legenda(asse)
     plt.close(fig)
     assert len(carico) == 1 and list(carico[0].get_ydata()) == [12.0, 12.0]
     assert [len(punti) for punti in triangoli] == [1, 1]
@@ -131,7 +133,7 @@ def test_carico_lontano_solo_in_legenda():
     ChartGenerator()._plot_giornaliero(asse, GIORNALIERO, 360, 14.0, periodi([7, 30, 360], ADESSO),
                                        carico=3.25)
     punteggiate = [linea for linea in asse.get_lines() if linea.get_linestyle() == ':']
-    voci = [testo.get_text() for testo in asse.get_legend().get_texts()]
+    voci = legenda(asse)
     plt.close(fig)
     assert punteggiate == [] and voci == ['360 giorni', 'Carico €3.25 (sotto)']
 
