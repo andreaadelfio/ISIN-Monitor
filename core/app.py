@@ -51,10 +51,6 @@ MAX_RITARDO_AVVISO = timedelta(minutes=30)
 ATTESE_RETE_TELEGRAM = [3, 10]
 # Attesa massima chiesta da Telegram (retry_after) per riprovare un invio
 MAX_ATTESA_TELEGRAM = 120
-# Un titolo il cui prezzo non è cambiato in GIRI_FERMO letture di fila si legge solo una volta
-# ogni GIRI_RALLENTATO giri (45 secondi invece di 15); al primo cambio torna a ogni giro
-GIRI_FERMO = 20
-GIRI_RALLENTATO = 3
 # Pausa dopo una risposta 429 (troppe richieste) di Borsa Italiana
 PAUSA_429 = 60
 # Secondi fra un grafico aggiornato e l'altro (per non prendere 429 da Telegram)
@@ -147,10 +143,7 @@ class ISINMonitor:
         # Per il comando /stato del bot
         self.avviato: Optional[datetime] = None
         self.giri_fatti = self.avvisi_di_oggi = 0
-        self.ultimo_giro: Optional[tuple] = None  # (ora, prezzi letti, titoli chiesti)
-        self._numero_giro = 0
-        self._fermi: Dict[str, int] = {}    # ISIN -> letture di fila con lo stesso prezzo
-        self._letto_al_giro: Dict[str, int] = {}   # ISIN -> numero del giro dell'ultima lettura
+        self.ultimo_giro: Optional[tuple] = None  # (ora, prezzi letti, titoli)
 
     @property
     def chart_generator(self):
@@ -233,13 +226,6 @@ class ISINMonitor:
         if self.online or self.log_offline:
             print(f"⚠️ {len(righe)} prezzi in sospeso: li scrivo al prossimo giro")
 
-    def da_leggere(self, titoli: List[Dict]) -> List[Dict]:
-        """I titoli da chiedere a Borsa Italiana in questo giro (conta il giro)."""
-        self._numero_giro += 1
-        return [t for t in titoli
-                if self._fermi.get(t['isin'], 0) < GIRI_FERMO
-                or self._numero_giro - self._letto_al_giro.get(t['isin'], 0) >= GIRI_RALLENTATO]
-
     def leggi_prezzi(self, titoli: List[Dict], durata: float = INTERVALLO * 0.8) -> List[tuple]:
         """(prezzo o None, ora della lettura) di ogni titolo da Borsa Italiana.
 
@@ -250,7 +236,7 @@ class ISINMonitor:
         costa secondi).
         """
         self.borsa.troppe_richieste = False
-        passo = durata / max(len(titoli), 1)
+        passo = durata / len(titoli)
         inizio = time.monotonic()
         self.borsa.scadenza = inizio + INTERVALLO   # niente secondo tentativo oltre il giro
         prossima = inizio
@@ -339,17 +325,12 @@ class ISINMonitor:
 
         adesso = datetime.now(ROMA).replace(microsecond=0)
         nuovi, avvisi, letti = [], [], 0
-        chiesti = self.da_leggere(titoli)
-        letture = self.leggi_prezzi(chiesti)
+        letture = self.leggi_prezzi(titoli)
         borsa = time.monotonic() - inizio - supabase
-        for titolo, (prezzo, letto_alle) in zip(chiesti, letture):
+        for titolo, (prezzo, letto_alle) in zip(titoli, letture):
             if prezzo is None:
                 continue
             letti += 1
-            isin = titolo['isin']
-            self._fermi[isin] = (self._fermi.get(isin, 0) + 1
-                                 if prezzo == titolo.get('ultimo_prezzo') else 0)
-            self._letto_al_giro[isin] = self._numero_giro
             riga, avviso = self.esamina(titolo, prezzo, letto_alle)
             if riga:
                 nuovi.append(riga)
@@ -364,16 +345,14 @@ class ISINMonitor:
         cambiati = ', '.join(f"{t.get('simbolo_borsa') or t['nome']} {t['ultimo_prezzo']:g}"
                              for t in titoli if t['isin'] in isin_nuovi)
         durata = time.monotonic() - inizio
-        self.ultimo_giro = (adesso, letti, len(chiesti))
+        self.ultimo_giro = (adesso, letti, len(titoli))
         # Un giro oltre i 15 secondi salta il successivo: si dice chi l'ha rallentato
         lento = ''
         if durata > INTERVALLO:
             isin, secondi = self.richiesta_piu_lenta
             lento = (f": Borsa {borsa:.1f} s (più lenta {isin} {secondi:.1f} s), "
                      f"Supabase {supabase:.1f} s")
-        print(f"🔍 {adesso:%H:%M:%S} {letti}/{len(chiesti)} prezzi"
-              + (f" ({len(titoli) - len(chiesti)} fermi, non letti)" if len(chiesti) < len(titoli) else '')
-              + f", {len(nuovi)} nuovi, "
+        print(f"🔍 {adesso:%H:%M:%S} {letti}/{len(titoli)} prezzi, {len(nuovi)} nuovi, "
               f"{len(avvisi)} avvisi ({durata:.1f} s{lento})"
               + (f": {cambiati}" if cambiati else ''))
         return titoli, avvisi

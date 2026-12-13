@@ -37,10 +37,6 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
   una connessione nuova, solo se finisce dentro il giro. Il log dice
   "secondo tentativo con connessione nuova per <ISIN>: riuscito" o "fallito": si contano con
   `journalctl -u isin-monitor | grep -c "secondo tentativo.*riuscito"`.
-  Un titolo il cui prezzo non è cambiato in 20 letture di fila (`GIRI_FERMO` in
-  `core/app.py`) si legge una volta ogni 3 giri, 45 secondi invece di 15
-  (`GIRI_RALLENTATO`); appena cambia torna a ogni giro. Il log dice quanti ne salta
-  ("N fermi, non letti"). La memoria si azzera a ogni riavvio.
   Prima dell'apertura (fino alle 09:00) la scheda non ha ancora il prezzo: il
   monitor la salta senza errori. Un prezzo si salva solo se è cambiato; tutti i prezzi
   nuovi di un giro vanno nel database con una sola scrittura (tabella `prezzi`, fonte
