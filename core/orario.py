@@ -16,6 +16,10 @@ from datetime import date, datetime, time, timedelta
 
 # Un giro di controllo ogni INTERVALLO secondi (anche il timer systemd usa questo passo)
 INTERVALLO = 15
+# Finestra dei giri (ora italiana del PC, ora legale compresa), se config.json non la dice: dopo
+# le 17:45 arrivano 0,02 prezzi nuovi per giro e prima delle 09:00 nessuno
+APERTURA = '09:00'
+CHIUSURA = '17:40'
 
 
 def secondi_al_prossimo_giro(adesso: datetime) -> float:
@@ -65,24 +69,24 @@ def in_orario(monitoring: dict, adesso: datetime) -> bool:
     # Sabato e domenica le borse sono chiuse
     if monitoring.get('weekdays_only', True) and adesso.weekday() >= 5:
         return False
-    apertura = _ora(monitoring.get('market_open_time', '08:55'))
-    chiusura = _ora(monitoring.get('market_close_time', '18:05'))
+    apertura = _ora(monitoring.get('market_open_time', APERTURA))
+    chiusura = _ora(monitoring.get('market_close_time', CHIUSURA))
     return apertura <= adesso.time().replace(tzinfo=None) <= chiusura
 
 
 def appena_chiuso(monitoring: dict, adesso: datetime, minuti: int = 15) -> bool:
     """True nei `minuti` dopo la chiusura dello stesso giorno: la fine dei giri è la vera
     chiusura e non un risveglio dalla sospensione, la sera o di notte."""
-    chiusura = datetime.combine(adesso.date(), _ora(monitoring.get('market_close_time', '18:05')))
+    chiusura = datetime.combine(adesso.date(), _ora(monitoring.get('market_close_time', CHIUSURA)))
     return chiusura <= adesso.replace(tzinfo=None) <= chiusura + timedelta(minutes=minuti)
 
 
 def descrizione_orario(monitoring: dict) -> str:
-    """Descrive l'orario configurato, es. 'lun-ven 08:55-18:05'."""
+    """Descrive l'orario configurato, es. 'lun-ven 09:00-17:40'."""
     if not monitoring.get('market_hours_only', True):
         return '24/7'
-    ore = (f"{monitoring.get('market_open_time', '08:55')}-"
-           f"{monitoring.get('market_close_time', '18:05')}")
+    ore = (f"{monitoring.get('market_open_time', APERTURA)}-"
+           f"{monitoring.get('market_close_time', CHIUSURA)}")
     return f"lun-ven {ore}" if monitoring.get('weekdays_only', True) else ore
 
 
@@ -90,14 +94,15 @@ def calendario_timer(monitoring: dict, secondi: int = INTERVALLO) -> list:
     """Righe OnCalendar del timer: un avvio ogni `secondi` solo nell'orario di mercato.
 
     Con 08:55-18:05 dà Mon..Fri 08:55..59:00/15, Mon..Fri 09..17:*:00/15 e
-    Mon..Fri 18:00..05:00/15 (systemd non accetta un intervallo 08:55..18:05).
+    Mon..Fri 18:00..05:00/15 (systemd non accetta un intervallo 08:55..18:05); con 09:00-17:40
+    Mon..Fri 09..16:*:00/15 e Mon..Fri 17:00..40:00/15.
     """
     if not monitoring.get('market_hours_only', True):
         return [f"*:*:00/{secondi}"]
 
     giorni = 'Mon..Fri' if monitoring.get('weekdays_only', True) else '*-*-*'
-    apertura = _ora(monitoring.get('market_open_time', '08:55'))
-    chiusura = _ora(monitoring.get('market_close_time', '18:05'))
+    apertura = _ora(monitoring.get('market_open_time', APERTURA))
+    chiusura = _ora(monitoring.get('market_close_time', CHIUSURA))
     sec = f"00/{secondi}"
 
     if apertura.hour == chiusura.hour:

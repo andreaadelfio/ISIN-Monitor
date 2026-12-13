@@ -6,7 +6,7 @@ avviso su Telegram (grafico, tabella e link alla scheda in MyFinance) quando un 
 muove almeno della soglia del titolo rispetto al prezzo salvato prima.
 
 In orario di mercato è un processo solo, sempre acceso (lo avvia il timer systemd alle
-08:55 ed esce da solo alle 18:05), con tre attività separate:
+09:00 ed esce da solo alle 17:40: dopo le 17:45 arrivano 0,02 prezzi nuovi per giro), con tre attività separate:
 
 - **giri dei prezzi**, ogni 15 secondi esatti (:00, :15, :30, :45): le richieste a Borsa
   Italiana sono distribuite nei 15 secondi, una ogni 0,7 secondi circa con 17 titoli
@@ -36,7 +36,8 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
   (`TIMEOUT_BORSA` in `core/price_providers.py`); se scadono, un solo secondo tentativo su
   una connessione nuova, solo se finisce dentro il giro. Il log dice
   "secondo tentativo con connessione nuova per <ISIN>: riuscito" o "fallito": si contano con
-  `journalctl -u isin-monitor | grep -c "secondo tentativo.*riuscito"`. Prima dell'apertura (08:55-09:00) la scheda non ha ancora il prezzo: il
+  `journalctl -u isin-monitor | grep -c "secondo tentativo.*riuscito"`.
+  Prima dell'apertura (fino alle 09:00) la scheda non ha ancora il prezzo: il
   monitor la salta senza errori. Un prezzo si salva solo se è cambiato; tutti i prezzi
   nuovi di un giro vanno nel database con una sola scrittura (tabella `prezzi`, fonte
   `borsa`). Se Supabase non risponde restano in
@@ -107,7 +108,7 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
   arriva un solo messaggio con i cambiamenti (prima i Compra, col pallino del colore del
   segnale e il punteggio) e i link. L'ultimo stato mandato è in
   `~/.local/state/isin-monitor/proposte.json` (la prima volta si salva senza messaggio).
-- **Riepilogo della giornata**: alla chiusura (18:05) un messaggio con tutti i titoli,
+- **Riepilogo della giornata**: alla chiusura (17:40) un messaggio con tutti i titoli,
   l'ultimo prezzo e la variazione da ieri, dal migliore al peggiore
   (`telegram.riepilogo: false` per spegnerlo). Riepilogo e grafici di chiusura partono solo se
   i giri finiscono entro 15 minuti dalla chiusura: se il PC si risveglia dalla sospensione
@@ -167,8 +168,9 @@ chiave non va mai in `config.json`, nel repository o nei log.
 Il timer scatta solo in orario di mercato, ogni 15 secondi: se il monitor non sta già
 girando lo avvia (all'apertura, dopo una sospensione del PC o se si è fermato), altrimenti
 non fa niente. Gli `OnCalendar` sono generati
-da `market_open_time`/`market_close_time` di `config.json` (con 08:55-18:05:
-`Mon..Fri 08:55..59:00/15`, `Mon..Fri 09..17:*:00/15`, `Mon..Fri 18:00..05:00/15`). Se
+da `market_open_time`/`market_close_time` di `config.json` (con 09:00-17:40:
+`Mon..Fri 09..16:*:00/15`, `Mon..Fri 17:00..40:00/15`; se le voci mancano valgono questi
+orari, `APERTURA` e `CHIUSURA` in `core/orario.py`; sono l'ora del PC, ora legale compresa). Se
 cambi gli orari, rilancia `./setup.sh install`. Lanciato a mano fuori orario,
 `monitor.py` esce subito, prima di caricare pandas e matplotlib.
 

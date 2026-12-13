@@ -26,7 +26,7 @@ import requests
 
 from . import posizioni, proposte, stato, storico
 from .database import Database, ErroreDatabase
-from .orario import INTERVALLO, appena_chiuso, in_orario, secondi_al_prossimo_giro
+from .orario import APERTURA, CHIUSURA, INTERVALLO, appena_chiuso, in_orario, secondi_al_prossimo_giro
 from .message_templates import CaptionTemplates
 from .price_providers import BorsaItalianaProvider, YahooFinanceProvider
 from .profiler import profile
@@ -152,8 +152,8 @@ class ISINMonitor:
             monitoring = self.config['monitoring']
             self._chart_generator = ChartGenerator(
                 monitoring.get('price_comparison_days', [7, 30, 360]),
-                monitoring.get('market_open_time', '08:55'),
-                monitoring.get('market_close_time', '18:05'),
+                monitoring.get('market_open_time', APERTURA),
+                monitoring.get('market_close_time', CHIUSURA),
             )
         return self._chart_generator
 

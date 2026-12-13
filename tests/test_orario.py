@@ -171,3 +171,13 @@ def test_appena_chiuso_solo_nei_15_minuti_dopo_la_chiusura():
     assert not appena_chiuso(ORARIO, giorno.replace(hour=18, minute=21))
     assert not appena_chiuso(ORARIO, giorno.replace(hour=23, minute=49))   # risveglio la sera
     assert not appena_chiuso(ORARIO, giorno.replace(hour=16, minute=40))
+
+
+def test_senza_orario_in_config_si_gira_dalle_9_alle_17_40_anche_con_l_ora_legale():
+    for giorno in (datetime(2026, 7, 15), datetime(2026, 12, 15)):      # estate e inverno
+        assert not in_orario({}, giorno.replace(hour=8, minute=59, second=59))
+        assert in_orario({}, giorno.replace(hour=9))
+        assert in_orario({}, giorno.replace(hour=17, minute=40))
+        assert not in_orario({}, giorno.replace(hour=17, minute=40, second=1))
+        assert not in_orario({}, giorno.replace(hour=18))
+    assert calendario_timer({}) == ['Mon..Fri 09..16:*:00/15', 'Mon..Fri 17:00..40:00/15']
