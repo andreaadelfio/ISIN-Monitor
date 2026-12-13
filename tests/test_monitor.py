@@ -955,3 +955,57 @@ def test_risveglio_dalla_sospensione_a_sera_niente_chiusura(monitor, monkeypatch
     monitor.monitora()
     assert finto.mandati == []                               # né grafici né riepilogo
     assert 'lontano dalla chiusura' in capsys.readouterr().out
+
+
+class BorsaConta(BorsaFinta):
+    """Conta le richieste di ogni titolo, un giro dopo l'altro."""
+
+    def __init__(self, prezzi):
+        super().__init__(prezzi)
+        self.richieste = []
+
+    def get_price(self, isin):
+        self.richieste.append(isin)
+        return self.prezzi[isin], None
+
+
+def test_titolo_fermo_letto_ogni_tre_giri_e_uno_che_si_muove_mai_rallentato(monitor):
+    eni, amazon = 'IT0003132476', 'US0231351067'    # Eni resta a 20,0 come nel database
+    monitor.borsa = borsa = BorsaConta({eni: 20.0, amazon: 100.0})
+    letti_eni, letti_amazon = [], []
+    for giro in range(1, 101):
+        borsa.prezzi[amazon] += 0.01                 # Amazon cambia a ogni giro
+        borsa.richieste.clear()
+        monitor.giro()
+        letti_eni.append(eni in borsa.richieste)
+        letti_amazon.append(amazon in borsa.richieste)
+    assert all(letti_amazon)                          # chi si muove non viene mai rallentato
+    assert all(letti_eni[:modulo_app.GIRI_FERMO])     # prima 20 giri fermi, tutti letti
+    dopo = letti_eni[modulo_app.GIRI_FERMO:]
+    assert sum(dopo) == pytest.approx(len(dopo) / modulo_app.GIRI_RALLENTATO, abs=1)
+    assert all(any(dopo[i:i + modulo_app.GIRI_RALLENTATO]) for i in range(len(dopo) - 2))   # mai oltre 3 giri senza lettura
+
+
+def test_titolo_rallentato_torna_a_ogni_giro_al_primo_cambio(monitor):
+    eni = 'IT0003132476'
+    monitor.borsa = borsa = BorsaConta({eni: 20.0, 'US0231351067': 100.0})
+    for _ in range(modulo_app.GIRI_FERMO + 6):
+        monitor.giro()
+    assert monitor._fermi[eni] >= modulo_app.GIRI_FERMO          # ora è rallentato
+    borsa.prezzi[eni] = 20.4
+    for _ in range(modulo_app.GIRI_RALLENTATO):                  # al più tre giri per accorgersene
+        monitor.giro()
+    assert monitor._fermi[eni] == 0
+    borsa.richieste.clear()
+    for _ in range(10):
+        monitor.giro()
+    assert borsa.richieste.count(eni) == 10                      # di nuovo a ogni giro
+
+
+def test_se_tutti_i_titoli_sono_fermi_e_rallentati_il_giro_non_si_rompe(monitor, capsys):
+    monitor.borsa = BorsaConta({'IT0003132476': 20.0, 'US0231351067': 100.0})
+    monitor._fermi = {'IT0003132476': 99, 'US0231351067': 99}
+    monitor._letto_al_giro = {'IT0003132476': 1, 'US0231351067': 1}
+    monitor._numero_giro = 1
+    monitor.giro()
+    assert monitor.borsa.richieste == [] and '2 fermi, non letti' in capsys.readouterr().out
