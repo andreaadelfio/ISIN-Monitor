@@ -13,6 +13,7 @@ rallentano mai i giri. Al primo giro di ogni giorno, in un altro thread, riempie
 Yahoo i buchi dello storico e manda i cambiamenti delle proposte di MyFinance.
 """
 
+import json
 import queue
 import threading
 import time
@@ -26,7 +27,7 @@ import requests
 
 from . import posizioni, proposte, stato, storico
 from .database import Database, ErroreDatabase
-from .orario import INTERVALLO, appena_chiuso, in_orario, secondi_al_prossimo_giro
+from .orario import INTERVALLO, appena_chiuso, in_orario, prossima_apertura, secondi_al_prossimo_giro
 from .message_templates import CaptionTemplates
 from .price_providers import BorsaItalianaProvider, YahooFinanceProvider
 from .profiler import profile
@@ -57,6 +58,9 @@ PAUSA_429 = 60
 PAUSA_GRAFICI = 3
 # Elemento della coda degli avvisi: l'ultimo aggiornamento dei grafici, alla chiusura
 AGGIORNA_TUTTI = 'aggiorna tutti i grafici'
+# Telegram cancella solo i messaggi di meno di 48 ore: se la prossima seduta apre più tardi di
+# così (fine settimana, feste), alla chiusura i grafici si tolgono finché si può (13 dic)
+ORE_CANCELLABILI = 46
 
 
 def voce_grafico(voce) -> Tuple[Optional[int], Optional[float]]:
@@ -430,6 +434,8 @@ class ISINMonitor:
         coda.join()
         if chiusura and self.config['telegram'].get('riepilogo', True):
             self.manda_riepilogo()
+        if chiusura:
+            self.togli_grafici_prima_della_pausa()
         if mattino:
             mattino.join()
 
@@ -459,6 +465,38 @@ class ISINMonitor:
             print(f"⚠️ Grafico precedente di {titolo['nome']} non cancellato, Telegram dice: {errore}. "
                   f"Telegram cancella solo messaggi di meno di 48 ore, e nel canale il bot deve "
                   f"poter eliminare i messaggi (lo scrivo una volta sola)")
+
+    def togli_grafici_prima_della_pausa(self, adesso: Optional[datetime] = None) -> int:
+        """Alla chiusura dell'ultima seduta prima di una pausa lunga (il venerdì, prima delle
+        feste) toglie dal canale i grafici di grafici.json, mentre Telegram lo permette ancora:
+        alla seduta dopo sarebbero più vecchi di 48 ore e restavano lì, da togliere a mano.
+        Il riepilogo di chiusura (testo) resta. Spento con telegram.togli_grafici_prima_della_pausa:
+        false. Restituisce quanti grafici ha tolto."""
+        if not self.config['telegram'].get('togli_grafici_prima_della_pausa', True):
+            return 0
+        adesso = adesso or datetime.now()
+        if prossima_apertura(self.config['monitoring'], adesso) - adesso < timedelta(hours=ORE_CANCELLABILI):
+            return 0
+        grafici = stato.leggi('grafici.json', {})
+        ids = [voce_grafico(voce)[0] for voce in grafici.values()]
+        ids = [i for i in ids if i]
+        if not ids:
+            return 0
+        rimasti = dict(grafici)
+        tolti = 0
+        for inizio in range(0, len(ids), 100):   # deleteMessages: al massimo 100 per volta
+            gruppo = ids[inizio:inizio + 100]
+            if self.chiama_telegram('deleteMessages', silenzioso=True, data={
+                    'chat_id': self.config['telegram'].get('chat_id'), 'message_ids': json.dumps(gruppo)}):
+                tolti += len(gruppo)
+                rimasti = {isin: voce for isin, voce in rimasti.items() if voce_grafico(voce)[0] not in gruppo}
+            else:
+                print(f"⚠️ Grafici non tolti prima della pausa, Telegram dice: {self.errore_telegram}")
+        stato.scrivi('grafici.json', rimasti)
+        if tolti:
+            print(f"🧹 Tolti {tolti} grafici dal canale prima della pausa: alla prossima seduta "
+                  f"sarebbero stati troppo vecchi per Telegram")
+        return tolti
 
     def _attesa_avvisi(self) -> Optional[float]:
         """Quanto aspettare un avviso prima di passare ai grafici (None: senza limite)."""

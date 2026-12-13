@@ -77,6 +77,21 @@ def appena_chiuso(monitoring: dict, adesso: datetime, minuti: int = 15) -> bool:
     return chiusura <= adesso.replace(tzinfo=None) <= chiusura + timedelta(minutes=minuti)
 
 
+def prossima_apertura(monitoring: dict, adesso: datetime) -> datetime:
+    """L'apertura della prossima seduta dopo `adesso`: il giorno dopo (o quelli seguenti),
+    saltando sabato e domenica (con weekdays_only) e i giorni di chiusura di Borsa Italiana."""
+    apertura = _ora(monitoring.get('market_open_time', '08:55'))
+    giorno = adesso.date()
+    for _ in range(14):
+        giorno += timedelta(days=1)
+        if monitoring.get('weekdays_only', True) and giorno.weekday() >= 5:
+            continue
+        if festivo(giorno):
+            continue
+        return datetime.combine(giorno, apertura)
+    return datetime.combine(giorno, apertura)
+
+
 def descrizione_orario(monitoring: dict) -> str:
     """Descrive l'orario configurato, es. 'lun-ven 08:55-18:05'."""
     if not monitoring.get('market_hours_only', True):

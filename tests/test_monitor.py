@@ -948,3 +948,45 @@ def test_risveglio_dalla_sospensione_a_sera_niente_chiusura(monitor, monkeypatch
     monitor.monitora()
     assert finto.mandati == []                               # né grafici né riepilogo
     assert 'lontano dalla chiusura' in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- grafici tolti prima della pausa (13 dic)
+def test_prossima_apertura_salta_fine_settimana_e_feste():
+    from core.orario import prossima_apertura
+    m = {'market_open_time': '08:55', 'weekdays_only': True}
+    assert prossima_apertura(m, datetime(2026, 12, 11, 18, 5)) == datetime(2026, 12, 14, 8, 55)   # ven → lun
+    assert prossima_apertura(m, datetime(2026, 12, 15, 18, 5)) == datetime(2026, 12, 16, 8, 55)   # mar → mer
+    assert prossima_apertura(m, datetime(2026, 12, 23, 18, 5)) == datetime(2026, 12, 28, 8, 55)   # Natale e S. Stefano
+
+
+def test_venerdi_alla_chiusura_i_grafici_si_tolgono_in_una_volta(monitor):
+    stato.scrivi('grafici.json', {'IT0003132476': {'id': 101, 'prezzo': 20.2}, 'US0231351067': 55})
+    chiamate = []
+
+    def chiama(metodo, **kwargs):
+        chiamate.append((metodo, kwargs['data']))
+        return True
+
+    monitor.chiama_telegram = chiama
+    assert monitor.togli_grafici_prima_della_pausa(datetime(2026, 12, 11, 18, 5)) == 2
+    assert chiamate == [('deleteMessages', {'chat_id': '1', 'message_ids': '[101, 55]'})]
+    assert stato.leggi('grafici.json') == {}
+
+
+def test_in_settimana_e_da_config_spento_i_grafici_restano(monitor):
+    grafici = {'IT0003132476': {'id': 101, 'prezzo': 20.2}}
+    stato.scrivi('grafici.json', grafici)
+    assert monitor.togli_grafici_prima_della_pausa(datetime(2026, 12, 15, 18, 5)) == 0   # martedì
+    monitor.config['telegram']['togli_grafici_prima_della_pausa'] = False
+    assert monitor.togli_grafici_prima_della_pausa(datetime(2026, 12, 11, 18, 5)) == 0
+    assert stato.leggi('grafici.json') == grafici
+
+
+def test_se_telegram_rifiuta_i_grafici_restano_nel_file(monitor, capsys):
+    grafici = {'IT0003132476': {'id': 101, 'prezzo': 20.2}}
+    stato.scrivi('grafici.json', grafici)
+    monitor.errore_telegram = "message can't be deleted"
+    monitor.chiama_telegram = lambda metodo, **kwargs: None
+    assert monitor.togli_grafici_prima_della_pausa(datetime(2026, 12, 11, 18, 5)) == 0
+    assert stato.leggi('grafici.json') == grafici
+    assert 'non tolti prima della pausa' in capsys.readouterr().out

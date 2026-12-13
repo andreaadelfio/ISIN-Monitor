@@ -73,9 +73,12 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
   dopo un riavvio non si rimanda tutto. Lo fa il thread degli avvisi quando non ha
   avvisi da mandare, un grafico ogni 3 secondi, quindi i giri dei prezzi non rallentano
   e gli avvisi veri passano avanti. Se la foto non parte il vecchio grafico resta e si
-  riprova al giro dopo. Telegram non cancella messaggi di più di 48 ore: il lunedì i
-  grafici del venerdì restano nel canale (il log lo dice una volta) e si cancellano a
-  mano.
+  riprova al giro dopo. Telegram non cancella messaggi di più di 48 ore: per questo, alla
+  chiusura dell'ultima seduta prima di una pausa lunga (il venerdì, prima delle feste), dopo
+  il riepilogo il monitor toglie dal canale tutti i grafici, con una richiesta sola
+  (`togli_grafici_prima_della_pausa`). Nel fine settimana resta il riepilogo di chiusura; i
+  grafici tornano col primo aggiornamento della seduta dopo. Per tenerli:
+  `telegram.togli_grafici_prima_della_pausa: false` (e il lunedì si tolgono a mano).
 - **Grafici**: solo da Supabase, quattro richieste per avviso. Immagine verticale per il
   telefono (1200×1800): in alto, a tutta larghezza, Oggi (tutti i prezzi di Borsa
   Italiana di oggi, con i punti verdi sopra l'apertura e rossi sotto); sotto, su due
@@ -200,6 +203,7 @@ python3 monitor.py --giro --ignora-orario      # un giro solo, anche fuori orari
 | `telegram.enabled`, `send_charts` | avvisi attivi; grafico o solo testo |
 | `telegram.comandi`, `riepilogo` | comandi del bot; riepilogo alla chiusura (tutti e due attivi se mancano) |
 | `telegram.cancella_grafico_precedente` | nel canale solo l'ultimo grafico di ogni titolo (attivo se manca) |
+| `telegram.togli_grafici_prima_della_pausa` | alla chiusura prima di un fine settimana o di una festa toglie i grafici, che dopo 48 ore Telegram non cancella più (attivo se manca) |
 | `telegram.aggiorna_grafici_minuti` | ogni quanto arriva un grafico aggiornato dei titoli già nel canale (30 se manca, 0 per spegnerlo) |
 | `monitoring.market_hours_only`, `weekdays_only` | solo in orario di borsa, solo lun-ven |
 | `monitoring.cooldown_minuti` | minuti fra due avvisi sullo stesso titolo (3 se manca) |

@@ -9,6 +9,7 @@
     "comandi": true,
     "riepilogo": true,
     "cancella_grafico_precedente": true,
+    "togli_grafici_prima_della_pausa": true,
     "aggiorna_grafici_minuti": 30
   },
   "monitoring": {
