@@ -46,6 +46,9 @@ class DbFinto:
     def operazioni(self, isin):
         return self.registro.get(isin, [])
 
+    def proposte(self):
+        return []
+
 
 class BorsaFinta:
     def __init__(self, prezzi):
@@ -948,13 +951,16 @@ def test_risveglio_dalla_sospensione_a_sera_niente_chiusura(monitor, monkeypatch
             return datetime(2026, 11, 11, 23, 49, 45, tzinfo=tz)
 
     finto = prepara_grafici(monitor, IT0003132476=55)
+    monitor.config['yahoo'] = {'enabled': False}             # i lavori del mattino non escono in rete
     orari = iter([True, False])
     monkeypatch.setattr(modulo_app, 'in_orario', lambda monitoring, adesso: next(orari))
     monkeypatch.setattr(modulo_app, 'datetime', Sera)
     monitor.borsa = BorsaFinta({})
     monitor.monitora()
     assert finto.mandati == []                               # né grafici né riepilogo
-    assert 'lontano dalla chiusura' in capsys.readouterr().out
+    fuori = capsys.readouterr().out
+    assert 'lontano dalla chiusura' in fuori
+    assert 'Proposte: primo stato salvato' in fuori          # il thread del mattino è arrivato in fondo
 
 
 class BorsaConta(BorsaFinta):
