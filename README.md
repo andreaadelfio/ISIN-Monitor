@@ -235,6 +235,8 @@ mai per oggi.
   aggiunto in giornata) o con un `simbolo_borsa` nuovo ha una volta il riempimento
   completo, la mattina dopo; quelli già fatti sono in
   `~/.local/state/isin-monitor/storico_completo.json` (cancellalo per rifarli tutti).
+  Un simbolo senza dati da Yahoo (il minuto dei titoli americani) si richiede dopo 7 giorni,
+  non ogni mattina: sta in `~/.local/state/isin-monitor/yahoo_senza_dati.json`.
   Dopo più di 6 giorni senza monitor (vacanze, PC spento) il primo mattino fa il
   riempimento completo per tutti i titoli: i 7 giorni al minuto non basterebbero.
 

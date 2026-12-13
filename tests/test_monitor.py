@@ -343,7 +343,7 @@ def test_dopo_un_429_giro_interrotto_e_pausa(monitor):
 def test_anno_intero_una_volta_per_titolo_anche_se_aggiunto_in_giornata(monitor, monkeypatch):
     chiamate = []
 
-    def riempi_finto(db, yahoo, titolo, passi, adesso, scrivi=True):
+    def riempi_finto(db, yahoo, titolo, passi, adesso, scrivi=True, senza_dati=None):
         chiamate.append((titolo['isin'], 'completo' if passi is modulo_app.storico.COMPLETO else '7 giorni'))
         return None if titolo['isin'] == 'US0231351067' else 0   # Yahoo senza dati per Amazon
 
@@ -1015,3 +1015,25 @@ def test_se_tutti_i_titoli_sono_fermi_e_rallentati_il_giro_non_si_rompe(monitor,
     monitor._numero_giro = 1
     monitor.giro()
     assert monitor.borsa.richieste == [] and '2 fermi, non letti' in capsys.readouterr().out
+
+
+def test_yahoo_senza_dati_non_richiesto_ogni_mattina(monitor, monkeypatch):
+    import pandas as pd
+    richieste = []
+
+    class YahooVuoto:
+        def get_series(self, simbolo, periodo, intervallo):
+            richieste.append((simbolo, intervallo))
+            return pd.DataFrame({'ts': pd.to_datetime([], utc=True), 'price': []})
+
+    monitor.yahoo = YahooVuoto()
+    titoli = monitor.carica_titoli()
+    stato.scrivi('storico_completo.json', ['IT0003132476 ENI.MI', 'US0231351067 1AMZN.MI'])
+    ieri = datetime(2026, 11, 2, 9, tzinfo=modulo_app.ROMA)
+    monitor.riempi_buchi(titoli, ieri)
+    assert len(richieste) == 4                                     # 1m e 5m per titolo
+    richieste.clear()
+    monitor.riempi_buchi(titoli, ieri.replace(day=3))
+    assert richieste == []                                         # il giorno dopo niente
+    monitor.riempi_buchi(titoli, ieri.replace(day=9))
+    assert len(richieste) == 4                                     # dopo sette giorni di nuovo

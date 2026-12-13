@@ -714,6 +714,7 @@ class ISINMonitor:
         simbolo_borsa): i titoli già riempiti sono in storico_completo.json.
         """
         completi = set(stato.leggi('storico_completo.json', []))
+        senza_dati = stato.leggi('yahoo_senza_dati.json', {}) if scrivi and not completo else None
         totale = 0
         for titolo in titoli:
             chiave = f"{titolo['isin']} {storico.simbolo_yahoo(titolo)}"
@@ -721,7 +722,7 @@ class ISINMonitor:
             try:
                 aggiunti = storico.riempi_titolo(
                     self.db, self.yahoo, titolo,
-                    storico.COMPLETO if intero else storico.GIORNALIERO, adesso, scrivi)
+                    storico.COMPLETO if intero else storico.GIORNALIERO, adesso, scrivi, senza_dati)
             except ErroreDatabase as errore:
                 print(f"⚠️ {titolo['isin']}: {errore}")
                 continue
@@ -729,6 +730,8 @@ class ISINMonitor:
             if intero and aggiunti is not None and scrivi:
                 completi.add(chiave)
         stato.scrivi('storico_completo.json', sorted(completi))
+        if senza_dati is not None:
+            stato.scrivi('yahoo_senza_dati.json', senza_dati)
         return totale
 
     def controlla_proposte(self) -> None:

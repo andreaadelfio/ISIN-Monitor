@@ -31,6 +31,9 @@ ROMA = ZoneInfo('Europe/Rome')
 ORIGINE = datetime(2000, 1, 3, tzinfo=timezone(timedelta(hours=1)))
 # La chiusura giornaliera di Yahoo si salva all'ora di chiusura della borsa
 ORA_CHIUSURA = (17, 30)
+# Un simbolo e un intervallo per cui Yahoo non ha dati (es. i titoli americani al minuto) si
+# riprovano solo dopo questi giorni, non ogni mattina
+RIPROVA_SENZA_DATI = timedelta(days=7)
 
 # (intervallo Yahoo, periodo Yahoo, intervallo dei buchi, passo per serie_prezzi, di riserva)
 # Un passo "di riserva" si fa solo se i passi prima non hanno avuto dati da Yahoo
@@ -82,8 +85,11 @@ def punti_mancanti(serie: pd.DataFrame, occupati: Set[datetime], passo: timedelt
 
 
 def riempi_titolo(db, yahoo, titolo: Dict, passi: List[tuple], adesso: datetime,
-                  scrivi: bool = True) -> Optional[int]:
+                  scrivi: bool = True, senza_dati: Optional[Dict[str, str]] = None) -> Optional[int]:
     """Riempie i buchi di un titolo, un passo alla volta.
+
+    `senza_dati` (se c'è) ricorda "simbolo intervallo" -> giorno in cui Yahoo non aveva dati:
+    quei passi si saltano per RIPROVA_SENZA_DATI. Si aggiorna qui; salvarlo è di chi chiama.
 
     Restituisce i punti aggiunti, o None se Yahoo non ha dato niente (manca il simbolo,
     Yahoo non risponde o non ha dati): allora il riempimento va rifatto più avanti.
@@ -99,6 +105,10 @@ def riempi_titolo(db, yahoo, titolo: Dict, passi: List[tuple], adesso: datetime,
     for intervallo, periodo, passo, passo_sql, di_riserva in passi:
         if di_riserva and con_dati:
             continue
+        chiave = f"{simbolo} {intervallo}"
+        if senza_dati is not None and chiave in senza_dati and \
+                adesso.date() - datetime.fromisoformat(senza_dati[chiave]).date() < RIPROVA_SENZA_DATI:
+            continue
         try:
             serie = yahoo.get_series(simbolo, periodo, intervallo)
         except RuntimeError as errore:
@@ -106,7 +116,11 @@ def riempi_titolo(db, yahoo, titolo: Dict, passi: List[tuple], adesso: datetime,
             continue
         if serie.empty:
             print(f"📭 {simbolo} {intervallo}: nessun dato da Yahoo")
+            if senza_dati is not None:
+                senza_dati[chiave] = adesso.date().isoformat()
             continue
+        if senza_dati is not None:
+            senza_dati.pop(chiave, None)
         con_dati = True
         # Gli intervalli già coperti, dal primo punto di Yahoo in poi (una query, a pagine)
         da = inizio_intervallo(serie['ts'].iloc[0].to_pydatetime(), passo)

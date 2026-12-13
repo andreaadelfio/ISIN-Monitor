@@ -133,3 +133,36 @@ def test_riempi_titolo_none_se_yahoo_non_da_niente():
     occupato = DbFinto({'5 minutes': [datetime(2026, 10, 26, 10, 0, tzinfo=ROMA)]})
     assert riempi_titolo(occupato, pieno, {'isin': 'I', 'simbolo_borsa': 'X.MI'},
                          storico.GIORNALIERO, adesso) == 0
+
+
+def test_senza_dati_da_yahoo_riprovato_dopo_sette_giorni_e_dimenticato_se_arrivano():
+    titolo = {'isin': 'I', 'simbolo_borsa': '1AMD.MI'}
+    senza_dati = {}
+    giorno = lambda n: datetime(2026, 10, 27, 10, tzinfo=ROMA) + timedelta(days=n)
+    yahoo = YahooFinto({'1m': serie(), '5m': serie()})
+    riempi_titolo(DbFinto({}), yahoo, titolo, storico.GIORNALIERO, giorno(0), senza_dati=senza_dati)
+    assert [c[2] for c in yahoo.chiamate] == ['1m', '5m']          # il primo giorno si chiede
+    assert senza_dati == {'1AMD.MI 1m': '2026-10-27', '1AMD.MI 5m': '2026-10-27'}
+
+    yahoo.chiamate.clear()
+    for n in range(1, 7):                                          # i sei giorni dopo: niente
+        assert riempi_titolo(DbFinto({}), yahoo, titolo, storico.GIORNALIERO, giorno(n),
+                             senza_dati=senza_dati) is None
+    assert yahoo.chiamate == []
+
+    yahoo.serie_per_intervallo['1m'] = serie(('2026-11-02 09:00:00', 1.0))   # al settimo ci sono
+    assert riempi_titolo(DbFinto({}), yahoo, titolo, storico.GIORNALIERO, giorno(7),
+                         senza_dati=senza_dati) == 1
+    assert [c[2] for c in yahoo.chiamate] == ['1m']
+    assert senza_dati == {'1AMD.MI 5m': '2026-10-27'}              # il minuto ora ha dati: dimenticato
+
+
+def test_errore_di_yahoo_non_e_senza_dati():
+    class YahooRotto:
+        def get_series(self, simbolo, periodo, intervallo):
+            raise RuntimeError('Yahoo non risponde')
+
+    senza_dati = {}
+    riempi_titolo(DbFinto({}), YahooRotto(), {'isin': 'I', 'simbolo_borsa': 'X.MI'},
+                  storico.GIORNALIERO, datetime(2026, 10, 27, 10, tzinfo=ROMA), senza_dati=senza_dati)
+    assert senza_dati == {}                                        # domani si riprova
