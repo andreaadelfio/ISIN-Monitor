@@ -15,6 +15,9 @@ from .profiler import profile
 # Un titolo senza scheda su Borsa Italiana (ISIN sbagliato o non quotato a Milano) si
 # riprova dopo questi secondi, invece che a ogni giro: meno richieste e meno righe nel log
 RIPROVA_SENZA_SCHEDA = 600
+# Tempi massimi verso Borsa Italiana, (connessione, lettura) in secondi: una risposta
+# normale arriva in meno di un secondo, chi tace più a lungo non risponde più
+TIMEOUT_BORSA = (2, 3)
 # Il prezzo è in <span class="... -formatPrice"><strong>20,31</strong>; prima
 # dell'apertura il <strong> è vuoto
 PREZZO = re.compile(r'-formatPrice[^>]*>\s*<strong[^>]*>([^<]+)</strong>', re.IGNORECASE)
@@ -24,8 +27,10 @@ PREZZO_VUOTO = re.compile(r'-formatPrice[^>]*>\s*<strong[^>]*>\s*</strong>', re.
 class BorsaItalianaProvider:
     """Prezzo in tempo reale dalla scheda del titolo su Borsa Italiana (per ISIN)."""
 
-    def __init__(self, timeout: float = 10):
+    def __init__(self, timeout=TIMEOUT_BORSA):
         self.timeout = timeout
+        # time.monotonic() oltre il quale non si comincia un secondo tentativo (il giro è finito)
+        self.scadenza = float('inf')
         # Sessione condivisa: riusa la connessione HTTPS tra un titolo e l'altro
         self.session = requests.Session()
         # La pagina finale di ogni ISIN (es. .../US4581401001-BGEM.html), per saltare il redirect
@@ -46,6 +51,25 @@ class BorsaItalianaProvider:
         """Prezzo e nome del titolo, oppure (None, None)."""
         price, company_name, _ = self._fetch_data_for_isin(isin)
         return price, company_name
+
+    def _scarica(self, isin: str, url: str, headers: dict):
+        """La pagina, con un solo secondo tentativo su una connessione nuova se il primo scade.
+
+        Il secondo tentativo parte solo se finisce, nel caso peggiore, dentro il giro.
+        """
+        try:
+            return self.session.get(url, headers=headers, timeout=self.timeout)
+        except (requests.Timeout, requests.ConnectionError):
+            if time.monotonic() + sum(self.timeout) > self.scadenza:
+                raise
+        self.session.close()   # chiude le connessioni tenute aperte: la prossima richiesta ne apre una nuova
+        try:
+            risposta = self.session.get(url, headers=headers, timeout=self.timeout)
+        except Exception:
+            print(f"🔁 Borsa Italiana, secondo tentativo con connessione nuova per {isin}: fallito")
+            raise
+        print(f"🔁 Borsa Italiana, secondo tentativo con connessione nuova per {isin}: riuscito")
+        return risposta
 
     def _fetch_data_for_isin(self, isin: str) -> Tuple[Optional[float], Optional[str], Optional[datetime]]:
         """Recupera prezzo e nome azienda per un ISIN in una singola richiesta."""
@@ -73,7 +97,7 @@ class BorsaItalianaProvider:
         
         for market_type, url in markets:
             try:
-                response = self.session.get(url, headers=headers, timeout=self.timeout)
+                response = self._scarica(isin, url, headers)
                 if response.status_code in (403, 429):
                     # 429 troppe richieste, 403 bloccati: si smette e si fa una pausa
                     self.troppe_richieste = True

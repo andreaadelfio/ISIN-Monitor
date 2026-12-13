@@ -529,8 +529,15 @@ def test_giro_lento_dice_chi_lo_ha_rallentato(monitor, capsys):
 
 
 def test_timeout_di_borsa_separato_da_quello_di_supabase(config):
-    assert ISINMonitor(config).borsa.timeout == 5
-    assert ISINMonitor({**config, 'api': {'request_timeout': 20, 'borsa_timeout': 3}}).borsa.timeout == 3
+    assert ISINMonitor(config).borsa.timeout == (2, 3)   # connessione, lettura
+    assert ISINMonitor({**config, 'api': {'request_timeout': 20}}).borsa.timeout == (2, 3)
+
+
+def test_il_giro_da_a_borsa_la_scadenza_per_il_secondo_tentativo(monitor):
+    monitor.borsa = BorsaFinta({})
+    prima = modulo_app.time.monotonic()
+    monitor.leggi_prezzi([{'isin': 'I0'}], durata=12)
+    assert prima + 14 < monitor.borsa.scadenza <= modulo_app.time.monotonic() + 15
 
 
 def test_mai_due_richieste_a_meno_di_mezzo_passo(monitor):

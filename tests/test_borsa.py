@@ -53,6 +53,9 @@ def test_errori_di_rete_riprovati_al_giro_dopo_senza_altri_timeout():
     class SessioneRotta:
         richieste = 0
 
+        def close(self):
+            pass
+
         def get(self, url, **kwargs):
             SessioneRotta.richieste += 1
             raise price_providers.requests.ConnectionError()
@@ -61,8 +64,8 @@ def test_errori_di_rete_riprovati_al_giro_dopo_senza_altri_timeout():
     borsa.session = SessioneRotta()
     borsa.get_price('IT0003132476')
     borsa.get_price('IT0003132476')
-    # Una richiesta per giro: dopo un errore di rete le altre pagine non si provano
-    assert SessioneRotta.richieste == 2
+    # Per giro la pagina ricordata e il suo solo secondo tentativo: le altre pagine non si provano
+    assert SessioneRotta.richieste == 4
     assert borsa.non_risponde
 
 
@@ -176,3 +179,49 @@ def test_titolo_tolto_dal_listino_dimentica_la_pagina_ricordata(monkeypatch):
     orologio[0] += RIPROVA_SENZA_SCHEDA + 1
     borsa.get_price('IT0003132476')
     assert len(borsa.session.richieste) == 1 + 5 + 4
+
+
+class SessioneChePerdeLaPrima(SessioneFinta):
+    """La prima richiesta scade (connessione tenuta aperta e chiusa dal sito), poi risponde."""
+
+    def __init__(self, scadono=1):
+        super().__init__({('IT0003132476', '/azioni/')})
+        self.scadono, self.chiusure = scadono, 0
+
+    def close(self):
+        self.chiusure += 1
+
+    def get(self, url, **kwargs):
+        if len(self.richieste) < self.scadono:
+            self.richieste.append(url)
+            raise price_providers.requests.ReadTimeout()
+        return super().get(url, **kwargs)
+
+
+def test_timeout_un_secondo_tentativo_con_connessione_nuova(capsys):
+    borsa = BorsaItalianaProvider()
+    borsa.session = SessioneChePerdeLaPrima()
+    assert borsa.get_price('IT0003132476') == (20.31, None)
+    assert len(borsa.session.richieste) == 2 and borsa.session.chiusure == 1
+    assert not borsa.non_risponde
+    assert 'secondo tentativo con connessione nuova per IT0003132476: riuscito' in capsys.readouterr().out
+
+
+def test_se_scade_anche_il_secondo_tentativo_il_titolo_non_risponde(capsys):
+    borsa = BorsaItalianaProvider()
+    borsa.session = SessioneChePerdeLaPrima(scadono=2)
+    assert borsa.get_price('IT0003132476') == (None, None)
+    assert len(borsa.session.richieste) == 2 and borsa.non_risponde     # mai un terzo
+    assert 'secondo tentativo con connessione nuova per IT0003132476: fallito' in capsys.readouterr().out
+
+
+def test_niente_secondo_tentativo_oltre_il_tempo_del_giro(monkeypatch):
+    monkeypatch.setattr(price_providers.time, 'monotonic', lambda: 100.0)
+    borsa = BorsaItalianaProvider()
+    borsa.session = SessioneChePerdeLaPrima()
+    borsa.scadenza = 100.0 + 5 - 0.1          # il caso peggiore (2 + 3 s) non ci sta
+    assert borsa.get_price('IT0003132476') == (None, None)
+    assert len(borsa.session.richieste) == 1 and borsa.non_risponde
+    borsa.scadenza = 100.0 + 5                # appena ci sta
+    borsa.session = SessioneChePerdeLaPrima()
+    assert borsa.get_price('IT0003132476') == (20.31, None)

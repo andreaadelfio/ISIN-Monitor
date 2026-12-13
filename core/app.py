@@ -122,8 +122,7 @@ class ISINMonitor:
         self.irraggiungibile = False  # True se in questo giro Supabase non ha risposto (rete)
         self.log_offline = True  # False nei giri in cui le righe di Supabase giù si saltano
         self._ultimo_log_offline = float('-inf')  # time.monotonic() dell'ultima volta
-        # Borsa Italiana risponde in meno di un secondo: un timeout lungo farebbe sforare il giro
-        self.borsa = BorsaItalianaProvider(config.get('api', {}).get('borsa_timeout', 5))
+        self.borsa = BorsaItalianaProvider()
         self.yahoo = YahooFinanceProvider(config.get('yahoo', {}))
         self.myfinance_url = config.get('myfinance_url', MYFINANCE_URL)
         self._chart_generator = None
@@ -239,6 +238,7 @@ class ISINMonitor:
         self.borsa.troppe_richieste = False
         passo = durata / len(titoli)
         inizio = time.monotonic()
+        self.borsa.scadenza = inizio + INTERVALLO   # niente secondo tentativo oltre il giro
         prossima = inizio
         letture = []
         senza_risposta = saltati = 0

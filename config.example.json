@@ -31,8 +31,7 @@
     ]
   },
   "api": {
-    "request_timeout": 10,
-    "borsa_timeout": 5
+    "request_timeout": 10
   },
   "yahoo": {
     "enabled": true,

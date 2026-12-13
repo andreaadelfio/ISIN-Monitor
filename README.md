@@ -32,7 +32,11 @@ PC spento) e manda su Telegram i cambiamenti delle proposte di MyFinance.
 - **Prezzi**: Borsa Italiana, scheda del titolo per ISIN (azioni italiane ed estere, ETF
   e BTP; dopo la prima lettura il monitor ricorda l'indirizzo finale della pagina, così
   ogni titolo costa una richiesta sola; con la rete giù o un errore del server non prova
-  altre pagine). Prima dell'apertura (08:55-09:00) la scheda non ha ancora il prezzo: il
+  altre pagine). Tempi massimi: 2 secondi per connettersi e 3 per leggere
+  (`TIMEOUT_BORSA` in `core/price_providers.py`); se scadono, un solo secondo tentativo su
+  una connessione nuova, solo se finisce dentro il giro. Il log dice
+  "secondo tentativo con connessione nuova per <ISIN>: riuscito" o "fallito": si contano con
+  `journalctl -u isin-monitor | grep -c "secondo tentativo.*riuscito"`. Prima dell'apertura (08:55-09:00) la scheda non ha ancora il prezzo: il
   monitor la salta senza errori. Un prezzo si salva solo se è cambiato; tutti i prezzi
   nuovi di un giro vanno nel database con una sola scrittura (tabella `prezzi`, fonte
   `borsa`). Se Supabase non risponde restano in
@@ -207,7 +211,6 @@ python3 monitor.py --giro --ignora-orario      # un giro solo, anche fuori orari
 | `monitoring.price_comparison_days` | i tre periodi dei grafici in alto (1 è ignorato) |
 | `monitoring.historical_table_days` | le chiusure nella tabella |
 | `api.request_timeout` | timeout delle richieste a Supabase e Telegram |
-| `api.borsa_timeout` | timeout delle richieste a Borsa Italiana (5 secondi se manca) |
 | `yahoo.enabled`, `timeout`, `max_retries` | riempimento dei buchi con Yahoo |
 | `supabase.url` | progetto Supabase di MyFinance |
 | `test` | `true`: `--monitor` fa il test del primo titolo (un avviso) e poi resta fermo fino alla chiusura |
